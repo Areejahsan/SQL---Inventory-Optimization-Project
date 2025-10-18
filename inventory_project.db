@@ -1,0 +1,173 @@
+CREATE DATABASE logistics_db;
+USE logistics_db;
+
+SELECT *
+FROM logistics_dataset;
+
+DROP DATABASE logistics_db;
+
+SHOW DATABASES;
+
+CREATE DATABASE inventory_db;
+USE inventory_db;
+
+CREATE TABLE inventory
+(
+	item_id	INT PRIMARY KEY,
+	category VARCHAR(100),
+	stock_level	INT,
+	reorder_point INT,
+	reorder_frequency_days INT,	
+	lead_time_days INT,
+	daily_demand DECIMAL(10,2),
+	demand_std_dev DECIMAL(10,2),
+	item_popularity_score DECIMAL(5,2),
+	storage_location_id INT,
+	zone VARCHAR(50),
+	picking_time_seconds INT,	
+	handling_cost_per_unit DECIMAL(10,2),
+	unit_price DECIMAL(10,2),
+	holding_cost_per_unit_day DECIMAL(10,2),
+	stockout_count_last_month INT,
+	order_fulfillment_rate DECIMAL(5,2),
+	total_orders_last_month INT,
+	turnover_ratio 	DECIMAL(10,2),
+	layout_efficiency_score DECIMAL(5,2),
+	last_restock_date DATE,
+	forecasted_demand_next_7d INT,	
+	KPI_score DECIMAL(5,2)
+);
+
+SELECT *
+FROM inventory;
+
+ALTER TABLE inventory MODIFY COLUMN item_id VARCHAR(50);
+ALTER TABLE inventory MODIFY COLUMN storage_location_id VARCHAR(50);
+
+LOAD DATA INFILE 'C:/inventory_db.csv' INTO TABLE inventory
+FIELDS TERMINATED BY ','
+IGNORE 1 LINES;
+
+SELECT *
+FROM inventory;
+
+-- 1. DATA CLEANING
+-- Check Duplicates
+    
+SELECT item_id, COUNT(*)
+FROM inventory
+GROUP BY item_id
+HAVING COUNT(*) > 1;
+	-- No Duplicate Found
+    
+-- 2. Calculating Business KPIs
+WITH inventory_metrics AS (
+SELECT
+	item_id,
+    category,
+    unit_price,
+    handling_cost_per_unit,
+    holding_cost_per_unit_day,
+    stock_level,
+    daily_demand,
+    order_fulfillment_rate,
+    demand_std_dev,
+    lead_time_days,
+    reorder_frequency_days,
+CASE
+	WHEN daily_demand > 0 THEN ROUND (stock_level/daily_demand, 0) 
+    ELSE NULL
+END AS stock_coverage_days,
+	(unit_price - handling_cost_per_unit - holding_cost_per_unit_day) AS profit_per_unit,
+    (unit_price - handling_cost_per_unit - holding_cost_per_unit_day) * daily_demand AS total_daily_profit,
+    ROUND(1.65 * demand_std_dev * SQRT(lead_time_days), 0) AS safety_stock
+FROM inventory
+),
+category_summary AS (
+SELECT	
+	category,
+    AVG (order_fulfillment_rate) AS avg_fulfillment_rate,
+    MIN(order_fulfillment_rate) AS min_fulfillment_rate,
+    MAX(order_fulfillment_rate) AS max_fulfillment_rate
+FROM inventory 
+GROUP BY category
+)
+SELECT 
+	i.item_id,
+    i.category,
+	i.stock_coverage_days,
+    i.profit_per_unit,
+    i.total_daily_profit,
+    i.safety_stock,
+    i.order_fulfillment_rate,
+    i.reorder_frequency_days,
+    i.lead_time_days,
+    c.avg_fulfillment_rate,
+    c.min_fulfillment_rate,
+    c.max_fulfillment_rate,
+    RANK() OVER (PARTITION BY i.category ORDER BY i.total_daily_profit DESC) AS category_profit_rank,
+    CASE 
+		WHEN i.stock_coverage_days < i.lead_time_days THEN 'Low Stock Risk'
+        WHEN i.order_fulfillment_rate < 0.8 THEN 'Low Fulfillment Risk'
+        ELSE 'Healthy Stock'
+	END AS risk_flag,
+	CASE 
+		WHEN i.reorder_frequency_days > (i.stock_coverage_days - i.lead_time_days) THEN 'reorder'
+        ELSE 'optimal reorder frequency'
+	END AS reorder_health
+FROM inventory_metrics i
+JOIN category_summary c USING (category);
+    
+		
+    
+
+
+
+    
+	
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    
+
+
+
+
+
+
+
+
+
+
+
+	
+
+
+
+
+
+
+
+
+
+
+
